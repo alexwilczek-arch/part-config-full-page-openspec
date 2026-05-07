@@ -1,0 +1,2 @@
+# Local agent scratch files (PR fetches, large MCP outputs, etc.)
+.tmp-*

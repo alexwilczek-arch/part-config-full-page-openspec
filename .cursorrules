@@ -1,0 +1,127 @@
+# Part Configuration Page — Phase 1 UI Shell Redesign (BX 2.0)
+
+You are building the Phase 1 front-end redesign of the Part Configuration page for Xometry (BX 2.0).
+This is a **UI SHELL redesign** that **embeds** a new manufacturing-options form package (the replacement for REC). The following contracts are **FROZEN** — do not modify them.
+
+> **OpenSpec authority:** When this `.cursorrules` and `openspec/` disagree, the OpenSpec proposal/specs are authoritative for **behavior, requirements, and scenarios**. This file is project-wide context (frozen contracts, Figma references, scope boundary) and applies to all changes in `openspec/changes/`.
+
+---
+
+## Figma design file
+
+**Parent file:** https://www.figma.com/design/0FMmbypqYO1bdB2UHHINfz/Part-Configuration-2.0?node-id=0-1&p=f&t=g6vYAqkAfn3aoFuG-0
+
+All designs include both desktop and mobile variants in the same frame (except **Configuration Form**, which has separate desktop and mobile frames).
+
+### Section node references
+
+Use `get_screenshot` or `get_design_context` to pull these:
+
+| Section | node-id |
+|--------|---------|
+| Part Config Header | `7252-36122` |
+| Left Rail | `7251-66792` |
+| Buy Box (Right Rail) | `7253-53391` |
+| Configuration Form (Desktop) | `7253-53392` |
+| Configuration Form (Mobile) | `2711-43666` |
+| Assembly Flow | `6784-68296` |
+| Explore All Materials — Desktop (CNC; Phase 1 visual) | `4988-78895` |
+| Explore All Materials — Mobile | `4499-16011` |
+| Analyze Modal — Desktop | `2939-5237` |
+| Analyze Modal — Mobile | `3211-14199` |
+| `UnsavedChangesModal` ("Are you sure?") | `5240-122851` |
+
+The **mobile Configuration Form** frame (`2711-43666`) also contains mobile specs for the **Buy Box**, **Mobile Navigation**, and **Explore All Materials** modal. Pull from this frame for **ALL** mobile layouts.
+
+- **Figma** is the source of truth for **visual appearance** (layout, spacing, colors, tokens).
+- **OpenSpec** is the source of truth for **behavior**, **state logic**, and **API contracts**.
+- Some designs still show an **"Incomplete Configuration"** state — **IGNORE** those frames; that state is **not** being implemented (solved by backend smart defaulting instead).
+- **Ignore Figma comments.** Annotations on frames **ARE** relevant and should be followed.
+
+---
+
+## Frozen contracts
+
+1. **API payload:** The server expects a `PartConfiguration`-shaped payload. All new UI must still produce a compatible requirements + menu + version payload via `toQuotePartRequestArgs`. Do not change this shape, add new fields, or remove existing ones.
+
+2. **Form package (REC successor):** The configuration form is **owned by `@marketplace/requirements-manufacturing-options-editor`** (PR `xometry/marketplace-web-frontends#497`, change id `requirements-manufacturing-options-editor`). The page redesign **embeds** this package — it does not re-implement menu walking, option presentation, search, validation, or output serialization. The legacy `requirements-editing-component` CDN bundle is **out of scope** for new feature work and is being retired. The page provides: the menu document, viewer context, CAD context, initial requirements, `locked` boolean (for save flows), and host callbacks (`onAttachDrawings`, `onReviseCad`, `onUnanchoredUpgradeMessages`, host analytics — TBD per open question). The page receives: requirements-document `onChange`, `dirty`, `readyForSubmission` + validity payload, error signals, and model-compatibility status.
+
+3. **`quotePart` API:** `quotePart` (monolith API) is the repricing endpoint. Do not add new endpoints. The debounce + cancellation pattern using `CanceledRequestError` must be preserved. **Latest wins** semantics: overlapping calls must cancel in-flight prior requests.
+
+4. **Save flow:** `savePart` → ITAR modal check → staff-only requirements modal → `updatePart` + drawing uploads → `navigateAway`. This sequence is unchanged. The new UI **does not surface a separate "Save" button** — the save flow is invoked by the **"Proceed to Quote Summary"** CTA after the dirty check passes (see #6).
+
+5. **Navigation contract:** After save, navigate via `location.state.returnTo` if present, otherwise via `getQuoteSummaryPageUrl` (which has staff vs. customer URL rules). Do not inline this logic.
+
+6. **Dirty state (bridge contract):** The form package emits its own `dirty` signal against an internal baseline of selections. The page bridges that signal into the store-level dirty roll-up (`partConfigurationsAreEqual` against the page's load snapshot of `partConfiguration`). The page does **not** maintain a parallel selection-level comparator alongside the form's; the form's `dirty` is authoritative for in-form selection changes, and the page's snapshot comparator is authoritative for everything else (drawings, tier selection, ITAR toggles, etc.).
+
+7. **Store / selection-state split:**
+   - **`useModifyPartStore`** is the source of truth for **page-level state** — Buy Box state, drawings, tier display, DFM/pricing feedback, ITAR flags, assembly flags, access control, `quoteOrdered`, `showStaffFeatures`, etc.
+   - **The form package** owns its **own selection state** (current question values, free-text, multi-select rows). The page does **not** mirror or re-comparator selection state — it consumes the form's `onChange` and signals.
+   - Do not duplicate store state in local component state.
+
+---
+
+## Hard out-of-scope (do not build)
+
+- Incomplete Configuration state (removed — solved by backend smart menu defaulting)
+- Price and lead time deltas
+- Compare configurations
+- Auto-save / re-set configuration
+- Inline suggestions for faster/cheaper configurations
+- Enhanced Explore Materials modal — **behavior** changes (Phase 2). The **visual** redesign (Figma `4988-78895`) IS in Phase 1, scoped to **CNC** as a starting point, and is delegated to `019-manufacturing-options-form` (FR-028 rich-mode View All) — not to the page redesign. Behavior matches the existing modal.
+- Drag and drop file upload on mobile (Q1 resource constraint — 10–12 points, deferred)
+- Version History
+- DFM flow enhancements
+- `/quoting/tooled-quote/*` routes — this is a **separate** Injection Molding experience, not this page
+- "Big Quote" (6-figure) Buy Box variation — not a separate state, just ensure layout works at large values
+- "Start New Quote" affordance in the header (Figma `4077:64024`; related to Quote Summary / dashboard, not this page)
+
+---
+
+## Key state flags (read from `useModifyPartStore`)
+
+- `shouldRfq` — determines if Manual Quote panel renders instead of priced tiers
+- `hasManualQuote` — part has an active manual quote
+- `isUnconfigured` — part has no valid configuration yet
+- `hasValidRequirements` — configuration is complete enough to trigger repricing
+- `quoteOrdered` — quote is already ordered; the **Proceed to Quote Summary** CTA must be disabled and `onPartChange` is a no-op
+- `showStaffFeatures` — gates all staff-only UI
+- `partConfigurationsAreEqual` — used for dirty state detection
+
+---
+
+## Process selection (page-shell, not form-internal)
+
+The **Process selection** control sits **above** the configuration form in the visual hierarchy and **appears to be part of the same menu**, but is **outside** the form package's accordion. Specifically:
+
+- It is **not** a question inside the form's accordion. The form's "all questions start collapsed on first load" rule does **not** apply to it.
+- It does **not** have expand/collapse behavior.
+- It is **read-only** in place. Clicking it opens a **Change Process modal** that lists applicable processes only.
+- Selecting a different process triggers the host to load a **new menu document** and pass it to the form package, which then resets its state per its own "Replace menu and reset state" rule.
+
+This is owned by the page-shell capability (`part-configuration-page-shell`), not the form package.
+
+---
+
+## Buy Box state model
+
+The Buy Box renders **one of exactly two** states. Implement as an **explicit enum**, not ad hoc conditionals:
+
+- **AUTO_QUOTE:** Part has valid requirements and priced tiers. Show price, tiers, quantity stepper, CTA.
+- **MANUAL_QUOTE:** `shouldRfq === true`. Show MQ messaging + **all** active reasons (expanded by default; user MAY collapse). CTA label is **"Proceed to Quote Summary"**.
+
+The CTA ("Proceed to Quote Summary") is only **disabled** when `quoteOrdered === true`. There is **no other** CTA-disabled case.
+
+---
+
+## Scope boundary
+
+This build covers **instant-quote line items** on the Part Configuration page (`/quoting/quote/{quoteId}/{orderedPartId}`).
+
+It does **NOT** cover the Testdrive experience, the "Edit Part on ERP" internal modal, or the Quote Summary Page.
+
+---
+
+## Original speckit (reference)
+
+The original prompt-based speckit lives at `/Users/alex.wilczek/part-configuration-phase1-speckit/` and has been converted into the OpenSpec change at `openspec/changes/redesign-part-configuration-page/`. Refer to the OpenSpec proposal/specs for current behavior; the original folder is kept for traceability only.
